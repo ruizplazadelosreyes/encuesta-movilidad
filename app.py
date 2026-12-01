@@ -16,12 +16,37 @@ import glob
 st.set_page_config(page_title="Rutas Dinámicas", layout="wide")
 st.title("Evaluación de Movilidad por Tramos")
 
-DIR_DRIVE = "/content/drive/MyDrive/encuesta_espacial"
-if os.path.isdir("/content/drive/MyDrive"):
-    os.makedirs(DIR_DRIVE, exist_ok=True)
-    DIR_SALIDA = DIR_DRIVE
-else:
-    DIR_SALIDA = "."
+def subir_excel_a_drive(df_tramos, nombre_archivo):
+    info = st.secrets["google_drive_oauth"]
+    creds = Credentials(
+        token=None,
+        refresh_token=info["refresh_token"],
+        token_uri=info["token_uri"],
+        client_id=info["client_id"],
+        client_secret=info["client_secret"],
+        scopes=["https://www.googleapis.com/auth/drive.file"]
+    )
+    service = build("drive", "v3", credentials=creds)
+
+    buffer = io.BytesIO()
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        df_tramos.to_excel(writer, index=False, sheet_name="Tramos_Evaluados")
+    buffer.seek(0)
+
+    metadata = {
+        "name": nombre_archivo,
+        "parents": [info["folder_id"]]
+    }
+    media = MediaIoBaseUpload(
+        buffer,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        resumable=True
+    )
+    return service.files().create(
+        body=metadata,
+        media_body=media,
+        fields="id, name"
+    ).execute()
 
 TEXTO_CONSENTIMIENTO = """
 **Consentimiento Informado**
@@ -35,7 +60,6 @@ Estimado/a participante: Le invitamos a participar en el estudio sobre percepci�
 ESCALA_SEGURIDAD = ["Muy seguro", "Seguro", "Ni seguro ni inseguro", "Inseguro", "Muy inseguro"]
 ESCALA_ILUMINACION = ["Ninguna inseguridad", "Poca", "Algo", "Bastante", "Mucha inseguridad"]
 
-ITEMS_DIA = [("seguridad_dia", "¿Qué tan seguro/a se siente al caminar por este tramo de DÍA?", ESCALA_SEGURIDAD)]
 ITEMS_NOCHE = [
     ("seguridad_noche", "¿Qué tan seguro/a se siente al caminar por este tramo de NOCHE?", ESCALA_SEGURIDAD),
     ("iluminacion_noche", "¿Cuánta inseguridad le genera la iluminación de este tramo de noche?", ESCALA_ILUMINACION)
@@ -56,10 +80,8 @@ CATEGORIAS_INSEGURIDAD = {
 }
 
 OPC_SEXO, OPC_EDUCACION = ["Mujer", "Hombre", "Otro", "Prefiero no decir"], ["Básica", "Media", "Técnica", "Universitaria"]
-OPC_MOV_COND, OPC_MEDIOS = ["Sí", "No", "Prefiero no decir"], ["Caminata", "Transporte público", "Bicicleta", "Vehículo particular", "Taxi"]
-OPC_DIAS, OPC_HORA = ["Entre semana", "Fin de semana", "Toda la semana"], ["Mañana (08-12)", "Tarde (12-18)", "Madrugada (<08)", "Noche (>=18)"]
-OPC_MOTIVO, OPC_RAZON = ["Empleo", "Estudios", "Ocio", "Deporte", "Compras", "Otro"], ["Comodidad", "Seguridad", "Rapidez", "Economía"]
-OPC_FREQ = ["Diariamente", "Varias veces por semana", "Ocasionalmente", "Nunca de día/noche"]
+OPC_MOV_COND = ["Sí", "No", "Prefiero no decir"]
+OPC_FREQ = ["Diariamente", "Varias veces por semana", "Ocasionalmente", "Nunca de noche"]
 
 # Configuraciones fijas
 n = 3
@@ -169,14 +191,6 @@ if etapa == "perfil":
     st.selectbox("Sexo", OPC_SEXO, index=None, key="p_sexo")
     st.selectbox("Educación", OPC_EDUCACION, index=None, key="p_educacion")
     st.radio("Dificultad de movilidad a pie", OPC_MOV_COND, index=None, key="p_condicion", horizontal=True)
-    st.radio("¿Se desplaza a pie de manera habitual por su barrio?", ["Sí", "No"], index=None, key="p_usa_barrio", horizontal=True)
-
-    if st.session_state.get("p_usa_barrio") == "Sí":
-        st.multiselect("Medio de transporte:", OPC_MEDIOS, key="p_medios")
-        st.radio("Días de recorrido:", OPC_DIAS, index=None, key="p_dias")
-        st.multiselect("Franja horaria:", OPC_HORA, key="p_horario")
-        st.multiselect("Motivo:", OPC_MOTIVO, key="p_motivo")
-        st.radio("Razón de elección:", OPC_RAZON, index=None, key="p_razon")
 
     st.radio("¿Ha sido víctima de delito en su barrio en los últimos 12 meses?", ["Sí", "No", "Prefiero no decir"], index=None, key="p_vict")
 
@@ -191,7 +205,6 @@ if etapa == "perfil":
                 "sexo": st.session_state.p_sexo,
                 "educacion": st.session_state.p_educacion,
                 "condicion": st.session_state.p_condicion,
-                "usa_barrio": st.session_state.p_usa_barrio,
                 "victima": st.session_state.p_vict
             }
             st.session_state["etapa"] = "ruta"
@@ -251,40 +264,23 @@ def safe_index(lst, val):
 
 OPC_COIN = ["Coincide totalmente", "Cambios menores", "No coincide (cambió mucho)"]
 nuevo["coin"] = st.radio("1. ¿La imagen coincide con el tramo actual hoy?", OPC_COIN, index=safe_index(OPC_COIN, actual.get("coin")), key=f"co_{idx}")
-c1, c2 = st.columns(2)
-nuevo["exp_dia"] = c1.radio("2. Frecuencia de tránsito (DÍA):", OPC_FREQ, index=safe_index(OPC_FREQ, actual.get("exp_dia")), key=f"ed_{idx}")
-nuevo["exp_noc"] = c2.radio("3. Frecuencia de tránsito (NOCHE):", OPC_FREQ, index=safe_index(OPC_FREQ, actual.get("exp_noc")), key=f"en_{idx}")
+nuevo["exp_noc"] = st.radio("2. Frecuencia de tránsito (NOCHE):", OPC_FREQ, index=safe_index(OPC_FREQ, actual.get("exp_noc")), key=f"en_{idx}")
 
-tab_dia, tab_noche = st.tabs(["☀️ DÍA", "🌙 NOCHE"])
-with tab_dia:
-    for k, txt, esc in ITEMS_DIA:
-        nuevo[k] = st.radio(txt, [1, 2, 3, 4, 5], index=actual.get(k, 3)-1, horizontal=True, key=f"{k}_{idx}")
-    cats_dia = st.multiselect("Factores de inseguridad (Día) - Máx 3:", list(CATEGORIAS_INSEGURIDAD.keys()), default=actual.get("cats_dia", []), max_selections=3, key=f"cd_{idx}")
-    nuevo["cats_dia"] = cats_dia
-    det_dia = {}
-    for c in cats_dia:
-        with st.expander(f"{c} (Día)"):
-            det_dia[c] = {
-                "int": st.slider("Intensidad", 1, 5, value=actual.get("det_dia", {}).get(c, {}).get("int", 3), key=f"id_{c}_{idx}"),
-                "ele": st.multiselect("Detalle:", CATEGORIAS_INSEGURIDAD[c] + ["Otro"], default=actual.get("det_dia", {}).get(c, {}).get("ele", []), key=f"eld_{c}_{idx}")
-            }
-    nuevo["det_dia"] = det_dia
-
-with tab_noche:
-    for k, txt, esc in ITEMS_NOCHE:
-        nuevo[k] = st.radio(txt, [1, 2, 3, 4, 5], index=actual.get(k, 3)-1, horizontal=True, key=f"{k}_{idx}")
-    cats_disp_noc = list(CATEGORIAS_INSEGURIDAD.keys()) + ["Iluminación (Solo Noche)"]
-    cats_noc = st.multiselect("Factores de inseguridad (Noche) - Máx 3:", cats_disp_noc, default=actual.get("cats_noche", []), max_selections=3, key=f"cn_{idx}")
-    nuevo["cats_noche"] = cats_noc
-    det_noc = {}
-    for c in cats_noc:
-        with st.expander(f"{c} (Noche)"):
-            opc = CATEGORIAS_INSEGURIDAD[c] if c in CATEGORIAS_INSEGURIDAD else ["Luminaria rota", "Luz tenue", "Mala cobertura", "Oscuridad absoluta"]
-            det_noc[c] = {
-                "int": st.slider("Intensidad", 1, 5, value=actual.get("det_noche", {}).get(c, {}).get("int", 3), key=f"in_{c}_{idx}"),
-                "ele": st.multiselect("Detalle:", opc + ["Otro"], default=actual.get("det_noche", {}).get(c, {}).get("ele", []), key=f"eln_{c}_{idx}")
-            }
-    nuevo["det_noche"] = det_noc
+st.markdown("### 🌙 NOCHE")
+for k, txt, esc in ITEMS_NOCHE:
+    nuevo[k] = st.radio(txt, [1, 2, 3, 4, 5], index=actual.get(k, 3)-1, horizontal=True, key=f"{k}_{idx}")
+cats_disp_noc = list(CATEGORIAS_INSEGURIDAD.keys()) + ["Iluminación"]
+cats_noc = st.multiselect("Factores de inseguridad (Noche) - Máx 3:", cats_disp_noc, default=actual.get("cats_noche", []), max_selections=3, key=f"cn_{idx}")
+nuevo["cats_noche"] = cats_noc
+det_noc = {}
+for c in cats_noc:
+    with st.expander(f"{c} (Noche)"):
+        opc = CATEGORIAS_INSEGURIDAD[c] if c in CATEGORIAS_INSEGURIDAD else ["Luminaria rota", "Luz tenue", "Mala cobertura", "Oscuridad absoluta"]
+        det_noc[c] = {
+            "int": st.slider("Intensidad", 1, 5, value=actual.get("det_noche", {}).get(c, {}).get("int", 3), key=f"in_{c}_{idx}"),
+            "ele": st.multiselect("Detalle:", opc + ["Otro"], default=actual.get("det_noche", {}).get(c, {}).get("ele", []), key=f"eln_{c}_{idx}")
+        }
+nuevo["det_noche"] = det_noc
 
 resp[idx] = nuevo
 st.session_state["resp"] = resp
@@ -298,7 +294,7 @@ if col_nav_der.button("Siguiente ▶"):
     st.session_state["tramo"] = min(st.session_state.get("tramo", 1) + 1, n)
     st.rerun()
 
-req = ["coin", "exp_dia", "exp_noc"] + [k for k,_,_ in ITEMS_DIA] + [k for k,_,_ in ITEMS_NOCHE]
+req = ["coin", "exp_noc"] + [k for k,_,_ in ITEMS_NOCHE]
 completos = sum(all(r.get(k) is not None for k in req) for r in resp.values())
 st.progress(completos / n, f"Evaluado: {completos} de {n} tramos")
 
@@ -343,12 +339,9 @@ if completos == n:
                 "tramo": k + 1,
                 "largo_m": round(t["largo"], 1),
                 "coincide": r.get("coin"),
-                "frec_dia": r.get("exp_dia"),
                 "frec_noc": r.get("exp_noc"),
-                "seg_dia": r.get("seguridad_dia"),
                 "seg_noc": r.get("seguridad_noche"),
                 "ilu_noc": r.get("iluminacion_noche"),
-                "cats_dia": ", ".join(r.get("cats_dia", [])),
                 "cats_noc": ", ".join(r.get("cats_noche", []))
             }
             # Agregar datos de perfil general al shapefile/geojson
@@ -375,12 +368,9 @@ if completos == n:
                 "tramo": k + 1,
                 "largo_m": round(t["largo"], 1),
                 "coincide": r.get("coin"),
-                "frec_dia": r.get("exp_dia"),
                 "frec_noc": r.get("exp_noc"),
-                "seg_dia": r.get("seguridad_dia"),
                 "seg_noc": r.get("seguridad_noche"),
                 "ilu_noc": r.get("iluminacion_noche"),
-                "cats_dia": ", ".join(r.get("cats_dia", [])),
                 "cats_noc": ", ".join(r.get("cats_noche", []))
             }
             # Añadir perfil a cada fila de tramo
@@ -391,15 +381,8 @@ if completos == n:
         return pd.DataFrame(filas)
 
     df_excel = construir_excel()
-    output_excel = io.BytesIO()
-    df_excel.to_excel(output_excel, index=False, engine='openpyxl')
-    excel_data = output_excel.getvalue()
 
-    col_dl1, col_dl2, col_dl3 = st.columns(3)
-    col_dl1.download_button("⬇ Descargar GeoJSON", geojson_str, file_name=f"{nombre_base_archivo}.geojson", mime="application/geo+json")
-    col_dl2.download_button("⬇ Descargar Excel", excel_data, file_name=f"{nombre_base_archivo}.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-
-    if col_dl3.button("Guardar Respuestas en Servidor/Drive"):
+    if st.button("Guardar Respuestas en Servidor/Drive", type="primary"):
         # Guardar en json local/drive
         path_geo = os.path.join(DIR_SALIDA, f"{nombre_base_archivo}.geojson")
         with open(path_geo, "w", encoding="utf-8") as f: json.dump(geojson_out, f, ensure_ascii=False, indent=2)
