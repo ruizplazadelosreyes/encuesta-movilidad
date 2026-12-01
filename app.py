@@ -61,14 +61,18 @@ OPC_DIAS, OPC_HORA = ["Entre semana", "Fin de semana", "Toda la semana"], ["Mañ
 OPC_MOTIVO, OPC_RAZON = ["Empleo", "Estudios", "Ocio", "Deporte", "Compras", "Otro"], ["Comodidad", "Seguridad", "Rapidez", "Economía"]
 OPC_FREQ = ["Diariamente", "Varias veces por semana", "Ocasionalmente", "Nunca de día/noche"]
 
+# Configuraciones fijas
+n = 3
+archivo_shp = "barrio_norte.zip"
+
 with st.sidebar:
     st.header("Configuración")
-    n = st.slider("Número de tramos", 5, 20, 7)
-    archivo_shp = st.file_uploader("Sube el Shapefile (.zip comprimido) con tu polígono", type=["zip"])
     clave = st.text_input("Clave Google Maps API", type="password")
+    st.info(f"Número de tramos fijado en: {n}")
+    st.info(f"Shapefile base: {archivo_shp}")
 
 gdf_barrio, centro_mapa, zoom_mapa = None, [-36.815, -73.045], 15
-if archivo_shp is not None:
+if os.path.exists(archivo_shp):
     try:
         gdf_barrio = gpd.read_file(archivo_shp)
         if gdf_barrio.crs is not None and gdf_barrio.crs.to_epsg() != 4326:
@@ -76,7 +80,9 @@ if archivo_shp is not None:
         centro_geom = gdf_barrio.unary_union.centroid
         centro_mapa = [centro_geom.y, centro_geom.x]
     except Exception as e:
-        st.sidebar.error(f"Error al cargar Shapefile: {e}")
+        st.sidebar.error(f"Error al cargar Shapefile fijo '{archivo_shp}': {e}")
+else:
+     st.sidebar.warning(f"El archivo {archivo_shp} no se encuentra en el directorio. Asegúrate de subirlo.")
 
 def distancia_m(lat1, lon1, lat2, lon2):
     dx = (lon2 - lon1) * 111320 * math.cos(math.radians(lat1))
