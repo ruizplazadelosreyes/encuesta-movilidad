@@ -1,0 +1,8 @@
+streamlit
+folium
+streamlit-folium
+pandas
+geopandas
+openpyxl
+google-auth-oauthlib
+google-api-python-client
