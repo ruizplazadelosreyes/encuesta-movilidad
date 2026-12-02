@@ -6,6 +6,7 @@ import streamlit.components.v1 as components
 import math
 import json
 import io
+import os
 import uuid
 import pandas as pd
 import geopandas as gpd
@@ -61,7 +62,6 @@ Estimado/a participante: Le invitamos a participar en el estudio sobre percepci�
 ESCALA_SEGURIDAD = ["Muy seguro", "Seguro", "Ni seguro ni inseguro", "Inseguro", "Muy inseguro"]
 ESCALA_ILUMINACION = ["Ninguna inseguridad", "Poca", "Algo", "Bastante", "Mucha inseguridad"]
 
-ITEMS_DIA = [("seguridad_dia", "¿Qué tan seguro/a se siente al caminar por este tramo de DÍA?", ESCALA_SEGURIDAD)]
 ITEMS_NOCHE = [
     ("seguridad_noche", "¿Qué tan seguro/a se siente al caminar por este tramo de NOCHE?", ESCALA_SEGURIDAD),
     ("iluminacion_noche", "¿Cuánta inseguridad le genera la iluminación de este tramo de noche?", ESCALA_ILUMINACION)
@@ -82,20 +82,19 @@ CATEGORIAS_INSEGURIDAD = {
 }
 
 OPC_SEXO, OPC_EDUCACION = ["Mujer", "Hombre", "Otro", "Prefiero no decir"], ["Básica", "Media", "Técnica", "Universitaria"]
-OPC_MOV_COND, OPC_MEDIOS = ["Sí", "No", "Prefiero no decir"], ["Caminata", "Transporte público", "Bicicleta", "Vehículo particular", "Taxi"]
-OPC_DIAS, OPC_HORA = ["Entre semana", "Fin de semana", "Toda la semana"], ["Mañana (08-12)", "Tarde (12-18)", "Madrugada (<08)", "Noche (>=18)"]
-OPC_MOTIVO, OPC_RAZON = ["Empleo", "Estudios", "Ocio", "Deporte", "Compras", "Otro"], ["Comodidad", "Seguridad", "Rapidez", "Economía"]
-OPC_FREQ = ["Diariamente", "Varias veces por semana", "Ocasionalmente", "Nunca de día/noche"]
+OPC_MOV_COND = ["Sí", "No", "Prefiero no decir"]
+OPC_FREQ = ["Diariamente", "Varias veces por semana", "Ocasionalmente", "Nunca de noche"]
 
 with st.sidebar:
     st.header("Configuración")
-    n = st.slider("Número de tramos", 5, 20, 7)
-    archivo_shp = st.file_uploader("Sube el Shapefile (.zip comprimido)", type=["zip"])
+    n = 4
+    st.info(f"Número de tramos fijado en: {n}")
+    archivo_shp = "/content/BarrioNorte_Concepcion.zip"
     clave_secret = st.secrets.get("google_maps_api_key", "")
     clave = st.text_input("Clave Google Maps API", value=clave_secret, type="password")
 
 gdf_barrio, centro_mapa, zoom_mapa = None, [-36.815, -73.045], 15
-if archivo_shp is not None:
+if os.path.exists(archivo_shp):
     try:
         gdf_barrio = gpd.read_file(archivo_shp)
         if gdf_barrio.crs is not None and gdf_barrio.crs.to_epsg() != 4326:
@@ -197,14 +196,6 @@ if etapa == "perfil":
     st.selectbox("Sexo", OPC_SEXO, index=None, key="p_sexo")
     st.selectbox("Educación", OPC_EDUCACION, index=None, key="p_educacion")
     st.radio("Dificultad de movilidad a pie", OPC_MOV_COND, index=None, key="p_condicion", horizontal=True)
-    st.radio("¿Se desplaza a pie de manera habitual por su barrio?", ["Sí", "No"], index=None, key="p_usa_barrio", horizontal=True)
-
-    if st.session_state.get("p_usa_barrio") == "Sí":
-        st.multiselect("Medio de transporte:", OPC_MEDIOS, key="p_medios")
-        st.radio("Días de recorrido:", OPC_DIAS, index=None, key="p_dias")
-        st.multiselect("Franja horaria:", OPC_HORA, key="p_horario")
-        st.multiselect("Motivo:", OPC_MOTIVO, key="p_motivo")
-        st.radio("Razón de elección:", OPC_RAZON, index=None, key="p_razon")
 
     st.radio("¿Ha sido víctima de delito en su barrio en los últimos 12 meses?", ["Sí", "No", "Prefiero no decir"], index=None, key="p_vict")
     if st.button("Continuar", type="primary"):
@@ -213,12 +204,6 @@ if etapa == "perfil":
             "sexo": st.session_state.p_sexo,
             "educacion": st.session_state.p_educacion,
             "condicion": st.session_state.p_condicion,
-            "usa_barrio": st.session_state.p_usa_barrio,
-            "medios": ", ".join(st.session_state.get("p_medios", [])),
-            "dias": st.session_state.get("p_dias"),
-            "horario": ", ".join(st.session_state.get("p_horario", [])),
-            "motivo": ", ".join(st.session_state.get("p_motivo", [])),
-            "razon": st.session_state.get("p_razon"),
             "victima": st.session_state.p_vict
         }
         st.session_state["etapa"] = "ruta"
@@ -228,7 +213,7 @@ if etapa == "perfil":
 st.markdown("### C.1 Dibuja tu ruta en el mapa")
 m = folium.Map(location=centro_mapa, zoom_start=zoom_mapa, tiles="OpenStreetMap")
 if gdf_barrio is not None:
-    folium.GeoJson(gdf_barrio, style_function=lambda x: {'fillColor': '#3388ff', 'color': '#3388ff', 'weight': 2, 'fillOpacity': 0.1}).add_to(m)
+    folium.GeoJson(gdf_barrio, style_function=lambda x: {'fillColor': '#3388ff', 'color': 'red', 'weight': 5, 'fillOpacity': 0.1}).add_to(m)
 Draw(export=False, draw_options={'polyline': True, 'polygon': False, 'circle': False, 'rectangle': False, 'marker': False}).add_to(m)
 datos_mapa = st_folium(m, height=420, use_container_width=True, returned_objects=["all_drawings"], key="map_dibujo")
 
@@ -266,7 +251,7 @@ with col_visor:
 with col_mini:
     mini = folium.Map(location=[tramo["mid"][1], tramo["mid"][0]], zoom_start=17, tiles="OpenStreetMap")
     if gdf_barrio is not None:
-        folium.GeoJson(gdf_barrio, style_function=lambda x: {'fillColor': '#3388ff', 'color': '#3388ff', 'weight': 1, 'fillOpacity': 0.05}).add_to(mini)
+        folium.GeoJson(gdf_barrio, style_function=lambda x: {'fillColor': '#3388ff', 'color': 'red', 'weight': 3, 'fillOpacity': 0.05}).add_to(mini)
     for k, t in enumerate(tramos):
         folium.PolyLine([(p[1], p[0]) for p in t["pts"]], color="red" if k == idx else "#3388ff", weight=7 if k == idx else 4).add_to(mini)
     st_folium(mini, height=420, use_container_width=True, returned_objects=[], key="mini_map")
@@ -283,40 +268,23 @@ def safe_index(lst, val):
 
 OPC_COIN = ["Coincide totalmente", "Cambios menores", "No coincide (cambió mucho)"]
 nuevo["coin"] = st.radio("1. ¿La imagen coincide con el tramo actual hoy?", OPC_COIN, index=safe_index(OPC_COIN, actual.get("coin")), key=f"co_{idx}")
-c1, c2 = st.columns(2)
-nuevo["exp_dia"] = c1.radio("2. Frecuencia de tránsito (DÍA):", OPC_FREQ, index=safe_index(OPC_FREQ, actual.get("exp_dia")), key=f"ed_{idx}")
-nuevo["exp_noc"] = c2.radio("3. Frecuencia de tránsito (NOCHE):", OPC_FREQ, index=safe_index(OPC_FREQ, actual.get("exp_noc")), key=f"en_{idx}")
+nuevo["exp_noc"] = st.radio("2. Frecuencia de tránsito (NOCHE):", OPC_FREQ, index=safe_index(OPC_FREQ, actual.get("exp_noc")), key=f"en_{idx}")
 
-tab_dia, tab_noche = st.tabs(["☀️ DÍA", "🌙 NOCHE"])
-with tab_dia:
-    for k, txt, esc in ITEMS_DIA:
-        nuevo[k] = st.radio(txt, [1, 2, 3, 4, 5], index=actual.get(k, 3) - 1, horizontal=True, key=f"{k}_{idx}")
-    cats_dia = st.multiselect("Factores de inseguridad (Día) - Máx 3:", list(CATEGORIAS_INSEGURIDAD.keys()), default=actual.get("cats_dia", []), max_selections=3, key=f"cd_{idx}")
-    nuevo["cats_dia"] = cats_dia
-    det_dia = {}
-    for c in cats_dia:
-        with st.expander(f"{c} (Día)"):
-            det_dia[c] = {
-                "int": st.slider("Intensidad", 1, 5, value=actual.get("det_dia", {}).get(c, {}).get("int", 3), key=f"id_{c}_{idx}"),
-                "ele": st.multiselect("Detalle:", CATEGORIAS_INSEGURIDAD[c] + ["Otro"], default=actual.get("det_dia", {}).get(c, {}).get("ele", []), key=f"eld_{c}_{idx}")
-            }
-    nuevo["det_dia"] = det_dia
-
-with tab_noche:
-    for k, txt, esc in ITEMS_NOCHE:
-        nuevo[k] = st.radio(txt, [1, 2, 3, 4, 5], index=actual.get(k, 3) - 1, horizontal=True, key=f"{k}_{idx}")
-    cats_disp_noc = list(CATEGORIAS_INSEGURIDAD.keys()) + ["Iluminación (Solo Noche)"]
-    cats_noc = st.multiselect("Factores de inseguridad (Noche) - Máx 3:", cats_disp_noc, default=actual.get("cats_noche", []), max_selections=3, key=f"cn_{idx}")
-    nuevo["cats_noche"] = cats_noc
-    det_noc = {}
-    for c in cats_noc:
-        with st.expander(f"{c} (Noche)"):
-            opc = CATEGORIAS_INSEGURIDAD[c] if c in CATEGORIAS_INSEGURIDAD else ["Luminaria rota", "Luz tenue", "Mala cobertura", "Oscuridad absoluta"]
-            det_noc[c] = {
-                "int": st.slider("Intensidad", 1, 5, value=actual.get("det_noche", {}).get(c, {}).get("int", 3), key=f"in_{c}_{idx}"),
-                "ele": st.multiselect("Detalle:", opc + ["Otro"], default=actual.get("det_noche", {}).get(c, {}).get("ele", []), key=f"eln_{c}_{idx}")
-            }
-    nuevo["det_noche"] = det_noc
+st.markdown("### 🌙 NOCHE")
+for k, txt, esc in ITEMS_NOCHE:
+    nuevo[k] = st.radio(txt, [1, 2, 3, 4, 5], index=actual.get(k, 3) - 1, horizontal=True, key=f"{k}_{idx}")
+cats_disp_noc = list(CATEGORIAS_INSEGURIDAD.keys()) + ["Iluminación"]
+cats_noc = st.multiselect("Factores de inseguridad (Noche) - Máx 3:", cats_disp_noc, default=actual.get("cats_noche", []), max_selections=3, key=f"cn_{idx}")
+nuevo["cats_noche"] = cats_noc
+det_noc = {}
+for c in cats_noc:
+    with st.expander(f"{c} (Noche)"):
+        opc = CATEGORIAS_INSEGURIDAD[c] if c in CATEGORIAS_INSEGURIDAD else ["Luminaria rota", "Luz tenue", "Mala cobertura", "Oscuridad absoluta"]
+        det_noc[c] = {
+            "int": st.slider("Intensidad", 1, 5, value=actual.get("det_noche", {}).get(c, {}).get("int", 3), key=f"in_{c}_{idx}"),
+            "ele": st.multiselect("Detalle:", opc + ["Otro"], default=actual.get("det_noche", {}).get(c, {}).get("ele", []), key=f"eln_{c}_{idx}")
+        }
+nuevo["det_noche"] = det_noc
 
 resp[idx] = nuevo
 st.session_state["resp"] = resp
@@ -330,7 +298,7 @@ if col_nav_der.button("Siguiente ▶"):
     st.session_state["tramo"] = min(st.session_state.get("tramo", 1) + 1, n)
     st.rerun()
 
-req = ["coin", "exp_dia", "exp_noc"] + [k for k, _, _ in ITEMS_DIA] + [k for k, _, _ in ITEMS_NOCHE]
+req = ["coin", "exp_noc"] + [k for k, _, _ in ITEMS_NOCHE]
 completos = sum(all(r.get(k) is not None for k in req) for r in resp.values())
 st.progress(completos / n, f"Evaluado: {completos} de {n} tramos")
 
@@ -346,11 +314,9 @@ if completos == n:
 
     ENCABEZADOS = [
         "fecha_envio", "encuestado_id", "ruta_id",
-        "edad", "sexo", "educacion", "condicion_movilidad", "usa_barrio",
-        "medios", "dias", "horario", "motivo", "razon", "victima",
-        "tramo", "largo_m", "coincide", "frec_dia", "frec_noc",
-        "seg_dia", "seg_noc", "ilu_noc",
-        "cats_dia", "detalle_dia_json", "cats_noc", "detalle_noc_json",
+        "edad", "sexo", "educacion", "condicion_movilidad", "victima",
+        "tramo", "largo_m", "coincide", "frec_noc",
+        "seg_noc", "ilu_noc", "cats_noc", "detalle_noc_json",
         "regreso_mismo_camino", "motivos_desvio", "comentarios", "coordenadas_tramo_json"
     ]
 
@@ -366,23 +332,13 @@ if completos == n:
             perfil.get("sexo"),
             perfil.get("educacion"),
             perfil.get("condicion"),
-            perfil.get("usa_barrio"),
-            perfil.get("medios"),
-            perfil.get("dias"),
-            perfil.get("horario"),
-            perfil.get("motivo"),
-            perfil.get("razon"),
             perfil.get("victima"),
             k + 1,
             round(t["largo"], 1),
             r.get("coin"),
-            r.get("exp_dia"),
             r.get("exp_noc"),
-            r.get("seguridad_dia"),
             r.get("seguridad_noche"),
             r.get("iluminacion_noche"),
-            ", ".join(r.get("cats_dia", [])),
-            json.dumps(r.get("det_dia", {}), ensure_ascii=False),
             ", ".join(r.get("cats_noche", [])),
             json.dumps(r.get("det_noche", {}), ensure_ascii=False),
             st.session_state.get("c_regreso"),
